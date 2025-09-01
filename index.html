@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Modern Flipbook</title>
+  <style>
+    :root{
+      --nav-h:60px;
+      --bg:#f4f4f4;
+      --ink:#333;
+      --accentA:#ff7e5f;
+      --accentB:#feb47b;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font-family:Segoe UI,Tahoma,Geneva,Verdana,sans-serif;
+      background:var(--bg);
+      color:var(--ink);
+      overflow:hidden;
+    }
+
+    /* Top bar */
+    .topnav{
+      height:var(--nav-h);
+      background:linear-gradient(90deg,var(--accentA),var(--accentB));
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      gap:12px;
+      padding:0 12px;
+      box-shadow:0 4px 6px rgba(0,0,0,.1);
+    }
+    .topnav button,
+    .topnav input[type="range"]{
+      margin:0 2px;
+      padding:10px 16px;
+      font-size:16px;
+      border:none;
+      cursor:pointer;
+      border-radius:8px;
+      transition:transform .15s ease, background .2s ease;
+    }
+    .topnav button{background:#fff;color:#333}
+    .topnav button:hover{background:#e9e9e9}
+    .topnav button:active{transform:scale(.98)}
+    .topnav label{color:#fff;font-weight:600}
+    .spacer{inline-size:12px}
+
+    /* Stage */
+    #stage{
+      height:calc(100% - var(--nav-h));
+      display:grid;
+      place-items:center;
+      padding:10px;
+    }
+    .frame{
+      inline-size:min(92vw,1200px);
+      block-size:min(92vh,900px);
+      display:grid;
+      place-items:center;
+      background:#fafafa;
+      border-radius:12px;
+      box-shadow:0 12px 30px rgba(0,0,0,.12), 0 2px 6px rgba(0,0,0,.05);
+      overflow:hidden;
+    }
+
+    /* Flipbook */
+    #flipbook-wrap{
+      inline-size:100%;
+      block-size:100%;
+      display:grid;
+      place-items:center;
+      perspective:2000px;
+      background:#eee;
+    }
+    #flipbook{
+      position:relative;
+      inline-size:min(60vh,80vw);
+      block-size:min(90vh,92vw * 1.4);
+      user-select:none;
+      touch-action:none;
+      cursor:grab;
+      transform-origin:center center;
+      will-change:transform;
+      transition:transform .12s ease;
+      background:#000;
+      border-radius:8px;
+      overflow:hidden;
+    }
+
+    .page{
+      position:absolute;
+      inset:0;
+      backface-visibility:hidden;
+      transform-origin:left;
+      transition:transform .6s ease;
+      background:#000;
+    }
+    .page img{
+      inline-size:100%;
+      block-size:100%;
+      object-fit:contain;
+      -webkit-user-drag:none;
+      user-select:none;
+      display:block;
+      background:#000;
+    }
+    .page.flipped{
+      transform:rotateY(-180deg);
+      z-index:0 !important;
+    }
+
+    /* Hints */
+    .hint{
+      position:absolute;
+      inset:auto 12px 12px auto;
+      background:rgba(255,255,255,.85);
+      color:#111;
+      padding:6px 10px;
+      border-radius:8px;
+      font-size:12px;
+      backdrop-filter:saturate(140%) blur(4px);
+      pointer-events:none;
+    }
+
+    /* Responsive */
+    @media (max-width:768px){
+      #flipbook{inline-size:90vw; block-size:80vh;}
+      .topnav button{padding:8px 12px}
+    }
+  </style>
+</head>
+<body>
+  <div class="topnav" role="toolbar" aria-label="Flipbook controls">
+    <button id="prev-btn" aria-label="Previous page">⬅ Prev</button>
+    <span class="spacer"></span>
+    <label for="zoom-slider">Zoom</label>
+    <input type="range" id="zoom-slider" min="50" max="200" value="100" aria-label="Zoom percent">
+    <span id="zoom-readout" style="color:#fff;font-weight:600;min-width:3ch;text-align:right;">100%</span>
+    <span class="spacer"></span>
+    <button id="next-btn" aria-label="Next page">Next ➡</button>
+  </div>
+
+  <div id="stage">
+    <div class="frame">
+      <div id="flipbook-wrap">
+        <div id="flipbook" aria-live="polite" aria-label="Flipbook"></div>
+        <div class="hint">Tip: Use ← → keys, swipe, or click edges</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Page-turn sound -->
+  <audio id="page-sound" src="https://www.soundjay.com/misc/sounds/page-flip-4.mp3" preload="auto"></audio>
+
+  <script>
+    // 1) Your Flickr images (easy to update)
+    const IMAGE_URLS = [
+      "https://live.staticflickr.com/65535/54759482681_a9316e5347_b.jpg",
+      "https://live.staticflickr.com/65535/54759702978_288290e48c_b.jpg",
+      "https://live.staticflickr.com/65535/54759702973_916e418a16_b.jpg",
+      "https://live.staticflickr.com/65535/54759708659_e3fbd4bff0_b.jpg",
+      "https://live.staticflickr.com/65535/54759708654_24b57d0b72_b.jpg",
+      "https://live.staticflickr.com/65535/54758625542_394ee0b3c0_b.jpg",
+      "https://live.staticflickr.com/65535/54759816480_d481356113_b.jpg",
+      "https://live.staticflickr.com/65535/54759816470_21e9ff3479_b.jpg",
+      "https://live.staticflickr.com/65535/54759708649_4ebe5f0772_b.jpg",
+      "https://live.staticflickr.com/65535/54758625502_e04892b0b4_b.jpg",
+      "https://live.staticflickr.com/65535/54759482626_c94c5bd99c_b.jpg",
+      "https://live.staticflickr.com/65535/54759482631_a0bd79652c_b.jpg",
+      "https://live.staticflickr.com/65535/54759702923_d3f6fc993d_b.jpg",
+      "https://live.staticflickr.com/65535/54759816440_3e5188d28c_b.jpg",
+      "https://live.staticflickr.com/65535/54759708624_88896bf96a_b.jpg",
+      "https://live.staticflickr.com/65535/54759702903_ac5590df8b_b.jpg"
+    ];
+
+    // 2) Build pages
+    const flipbook = document.getElementById("flipbook");
+    const totalPages = IMAGE_URLS.length;
+    let currentPage = 0;
+
+    function buildPages() {
+      flipbook.innerHTML = "";
+      IMAGE_URLS.forEach((src, i) => {
+        const page = document.createElement("div");
+        page.className = "page";
+        page.style.zIndex = (totalPages - i).toString();
+
+        const img = document.createElement("img");
+        img.src = src;
+        img.alt = `Page ${i + 1}`;
+        img.loading = i > 2 ? "lazy" : "eager"; // eager for first pages, then lazy
+
+        page.appendChild(img);
+        flipbook.appendChild(page);
+      });
+    }
+    buildPages();
+
+    const pages = () => Array.from(document.querySelectorAll(".page"));
+
+    // 3) Flip logic
+    function flipTo(pageNum) {
+      if (pageNum < 0 || pageNum >= totalPages) return;
+      pages().forEach((p, i) => p.classList.toggle("flipped", i < pageNum));
+      currentPage = pageNum;
+      announce(`Page ${currentPage + 1} of ${totalPages}`);
+    }
+
+    function nextPage() {
+      if (currentPage < totalPages - 1) {
+        flipTo(currentPage + 1);
+        playSound();
+      }
+    }
+    function prevPage() {
+      if (currentPage > 0) {
+        flipTo(currentPage - 1);
+        playSound();
+      }
+    }
+
+    // 4) Sound
+    function playSound() {
+      const a = document.getElementById("page-sound");
+      if (!a) return;
+      a.currentTime = 0;
+      a.play().catch(()=>{ /* likely autoplay blocked; ignore */ });
+    }
+
+    // 5) Zoom + Pan
+    const zoomSlider = document.getElementById("zoom-slider");
+    const zoomReadout = document.getElementById("zoom-readout");
+    let zoomFactor = 1;
+    let isPanning = false;
+    let offsetX = 0, offsetY = 0;
+    let startX = 0, startY = 0;
+
+    function applyTransform() {
+      flipbook.style.transform =
+        `translate(${offsetX / zoomFactor}px, ${offsetY / zoomFactor}px) scale(${zoomFactor})`;
+    }
+
+    function setZoomFromSlider() {
+      zoomFactor = Number(zoomSlider.value) / 100;
+      zoomReadout.textContent = `${Math.round(zoomFactor*100)}%`;
+      // Reset pan if zooming out a lot to avoid lost content
+      if (zoomFactor <= 1) { offsetX = 0; offsetY = 0; }
+      applyTransform();
+    }
+    zoomSlider.addEventListener("input", setZoomFromSlider);
+    setZoomFromSlider();
+
+    // Mouse pan
+    flipbook.addEventListener("mousedown", (e) => {
+      if (zoomFactor <= 1) return; // panning only when zoomed in
+      e.preventDefault();
+      isPanning = true;
+      startX = e.clientX - offsetX;
+      startY = e.clientY - offsetY;
+      flipbook.style.cursor = "grabbing";
+    });
+    document.addEventListener("mousemove", (e) => {
+      if (!isPanning) return;
+      offsetX = e.clientX - startX;
+      offsetY = e.clientY - startY;
+      applyTransform();
+    });
+    document.addEventListener("mouseup", () => {
+      isPanning = false;
+      flipbook.style.cursor = "grab";
+    });
+
+    // Touch: pan + swipe
+    let touchStartX = 0, touchStartY = 0, swiping = false;
+    flipbook.addEventListener("touchstart", (e) => {
+      const t = e.touches[0];
+      touchStartX = t.clientX;
+      touchStartY = t.clientY;
+
+      if (zoomFactor > 1) {
+        isPanning = true;
+        startX = t.clientX - offsetX;
+        startY = t.clientY - offsetY;
+      } else {
+        swiping = true;
+      }
+    }, {passive:false});
+
+    flipbook.addEventListener("touchmove", (e) => {
+      const t = e.touches[0];
+      if (isPanning) {
+        e.preventDefault();
+        offsetX = t.clientX - startX;
+        offsetY = t.clientY - startY;
+        applyTransform();
+      }
+    }, {passive:false});
+
+    flipbook.addEventListener("touchend", (e) => {
+      if (swiping) {
+        const dx = (e.changedTouches?.[0]?.clientX ?? touchStartX) - touchStartX;
+        const dy = (e.changedTouches?.[0]?.clientY ?? touchStartY) - touchStartY;
+        // horizontal swipe threshold
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+          if (dx < 0) nextPage(); else prevPage();
+        }
+      }
+      isPanning = false;
+      swiping = false;
+    });
+
+    // 6) Buttons + keyboard + click-edges
+    document.getElementById("next-btn").addEventListener("click", nextPage);
+    document.getElementById("prev-btn").addEventListener("click", prevPage);
+
+    document.addEventListener("keydown", (e) => {
+      // ignore when using sliders/buttons
+      const tag = (e.target?.tagName || "").toLowerCase();
+      if (["input","textarea","select","button"].includes(tag)) return;
+
+      if (e.key === "ArrowRight" || e.key === "PageDown") nextPage();
+      if (e.key === "ArrowLeft"  || e.key === "PageUp")   prevPage();
+      if (e.key === "+"){ zoomSlider.value = Math.min(200, Number(zoomSlider.value) + 10); setZoomFromSlider(); }
+      if (e.key === "-"){ zoomSlider.value = Math.max(50,  Number(zoomSlider.value) - 10); setZoomFromSlider(); }
+      if (e.key === "Home") flipTo(0);
+      if (e.key === "End")  flipTo(totalPages - 1);
+    });
+
+    flipbook.addEventListener("click", (e) => {
+      // Click left/right edges to flip
+      const bounds = flipbook.getBoundingClientRect();
+      const x = e.clientX - bounds.left;
+      if (x < bounds.width * 0.33) prevPage();
+      else if (x > bounds.width * 0.67) nextPage();
+    });
+
+    // 7) Accessibility polite announcements
+    function announce(msg){
+      // Simple live region via title swap (screen readers will pick up changes)
+      flipbook.setAttribute("aria-label", `Flipbook: ${msg}`);
+    }
+
+    // 8) Initial view
+    flipTo(0);
+  </script>
+</body>
+</html>
